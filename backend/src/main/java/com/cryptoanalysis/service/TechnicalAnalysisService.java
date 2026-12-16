@@ -21,7 +21,7 @@ public class TechnicalAnalysisService {
     public static final String SHORT_ANALYSIS_INTERVAL = "1h";
 
     /** Min relative gap between SMA9 and SMA21 to accept a crossover (~0.25%). Filters choppy fakeouts. */
-    public static final double SMA_CROSS_MIN_SEP = 0.0025;
+    public static final double SMA_CROSS_MIN_SEP = 0.0015;
 
     /**
      * Dead-zone for SMA state labels: |(SMA9−SMA21)/SMA21| must be ≥ 0.3%.
@@ -29,8 +29,11 @@ public class TechnicalAnalysisService {
      */
     public static final double SMA_STATE_MIN_SEP = 0.003;
 
-    /** Last bar volume vs 20-bar average — bull confirmation spike threshold. */
-    public static final double VOLUME_SPIKE_MULT = 1.5;
+    /**
+     * Closed-bar volume vs prior 20-bar average — bull confirmation threshold.
+     * Literature: signal candle (or the one right after) at ≥1.3–1.5× average.
+     */
+    public static final double VOLUME_SPIKE_MULT = 1.3;
 
     /** 24h drop at/below this → never emit BUY (crash / falling-knife guard). */
     public static final double CRASH_CHANGE_PCT = -20.0;
@@ -159,7 +162,61 @@ public class TechnicalAnalysisService {
     }
 
     public boolean isVolumeSpike(double lastVol, double avgVol) {
-        return avgVol > 0 && lastVol > avgVol * VOLUME_SPIKE_MULT;
+        return avgVol > 0 && lastVol >= avgVol * VOLUME_SPIKE_MULT;
+    }
+
+    /** Candle length in seconds for Binance-style interval strings (0 = unknown). */
+    public static long intervalSeconds(String interval) {
+        if (interval == null || interval.length() < 2) return 0;
+        try {
+            long n = Long.parseLong(interval.substring(0, interval.length() - 1));
+            return switch (interval.charAt(interval.length() - 1)) {
+                case 'm' -> n * 60;
+                case 'h' -> n * 3600;
+                case 'd' -> n * 86400;
+                case 'w' -> n * 7 * 86400;
+                default -> 0;
+            };
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Drops the still-forming last candle. Indicators and (especially) volume must be read on
+     * CLOSED bars: a partial bar's volume almost never beats the 20-bar average, and RSI/SMA/MACD
+     * flicker intrabar.
+     */
+    public List<CandleDto> closedCandles(List<CandleDto> candles, String interval) {
+        if (candles == null || candles.isEmpty()) return candles == null ? List.of() : candles;
+        long sec = intervalSeconds(interval);
+        if (sec <= 0) return candles;
+        CandleDto last = candles.get(candles.size() - 1);
+        long now = java.time.Instant.now().getEpochSecond();
+        if (last.time() + sec > now) {
+            return new ArrayList<>(candles.subList(0, candles.size() - 1));
+        }
+        return candles;
+    }
+
+    /**
+     * Best volume of the last two CLOSED bars divided by the average of the 20 bars before them
+     * (signal candle or the one right after it). 0 when there is not enough history.
+     */
+    public double volumeRatio(List<CandleDto> closed) {
+        final int base = 20;
+        if (closed == null || closed.size() < base + 2) return 0;
+        int n = closed.size();
+        double sum = 0;
+        for (int i = n - 2 - base; i < n - 2; i++) sum += closed.get(i).volume();
+        double avg = sum / base;
+        if (avg <= 0) return 0;
+        double best = Math.max(closed.get(n - 1).volume(), closed.get(n - 2).volume());
+        return best / avg;
+    }
+
+    public boolean volumeSpikeConfirmed(List<CandleDto> closed) {
+        return volumeRatio(closed) >= VOLUME_SPIKE_MULT;
     }
 
     /**
@@ -296,7 +353,9 @@ public class TechnicalAnalysisService {
         return new ArrayList<>(candles.subList(from, candles.size()));
     }
 
-    public TechnicalAnalysisDto analyze(TradingPair pair, List<CandleDto> candles, String interval) {
+    public TechnicalAnalysisDto analyze(TradingPair pair, List<CandleDto> rawCandles, String interval) {
+        List<CandleDto> chartCandles = rawCandles; // chart keeps the live bar
+        List<CandleDto> candles = closedCandles(rawCandles, interval);
         Double rsi = rsi(candles, 14);
         Double sma9 = sma(candles, 9);
         Double sma21 = sma(candles, 21);
@@ -307,7 +366,7 @@ public class TechnicalAnalysisService {
                 : ((ema12 != null && ema26 != null) ? ema12 - ema26 : null);
         double avgVol = avgVolume(candles, 20);
         double lastVol = candles.isEmpty() ? 0 : candles.get(candles.size() - 1).volume();
-        boolean volumeSpike = isVolumeSpike(lastVol, avgVol);
+        boolean volumeSpike = volumeSpikeConfirmed(candles);
         Double change = pair.getPriceChangePercent();
         boolean uptrend = strongUptrend(sma9, sma21, macd);
         boolean rsiLoss = rsiCrossedBelow(candles, 14, 70);
@@ -389,7 +448,7 @@ public class TechnicalAnalysisService {
             }
         } else if (macd != null && macd > 0) signals.add("MACD pozitif");
         else if (macd != null && macd < 0) signals.add("MACD negatif");
-        if (volumeSpike) signals.add("Hacim artışı (en az 1,5×20-ort)");
+        if (volumeSpike) signals.add("Hacim artışı (kapanmış mumda en az 1,3×20-ort)");
         if (change != null && change <= -8) signals.add("24s sert düşüş (" + TrFmt.pct(change) + ")");
         if (change != null && change >= 8) signals.add("24s sert yükseliş (" + TrFmt.pct(change) + ")");
         if (recoveryTestA) {
@@ -461,14 +520,15 @@ public class TechnicalAnalysisService {
                 trend,
                 summary,
                 cardSignals,
-                lastN(candles, 60),
+                lastN(chartCandles, 60),
                 card.scoreLabel(),
                 card.confirmThreshold(),
                 card.cancelThreshold()
         );
     }
 
-    public Optional<AutoScanOpportunityDto> detectOpportunity(TradingPair pair, List<CandleDto> candles, String interval) {
+    public Optional<AutoScanOpportunityDto> detectOpportunity(TradingPair pair, List<CandleDto> rawCandles, String interval) {
+        List<CandleDto> candles = closedCandles(rawCandles, interval);
         if (candles == null || candles.size() < 35) return Optional.empty();
 
         Double rsi = rsi(candles, 14);
@@ -483,7 +543,7 @@ public class TechnicalAnalysisService {
                 : ((ema12 != null && ema26 != null) ? ema12 - ema26 : null);
         double avgVol = avgVolume(candles, 20);
         double lastVol = candles.get(candles.size() - 1).volume();
-        boolean volumeSpike = isVolumeSpike(lastVol, avgVol);
+        boolean volumeSpike = volumeSpikeConfirmed(candles);
         Double change = pair.getPriceChangePercent();
 
         boolean bullishCross = bullishCrossover(prevFast, prevSlow, sma9, sma21);

@@ -186,21 +186,21 @@ public class MarketService {
                     .flatMap(Optional::stream)
                     .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
 
-            // Buy-focus: keep BUY + constructive WATCH; drop hard SELL noise
+            // Buy-focus: ONLY real buy candidates (ALIM FIRSATI / ALIM İZLEME).
+            // TEPKİ, İVME KAYBI, SATIM, DÜŞÜŞ cards are not "alım fırsatı".
             if (buyFocus) {
-                opportunities.removeIf(o -> "SELL".equalsIgnoreCase(o.side())
-                        && o.trend() != null
-                        && o.trend().contains("DÜŞÜŞ"));
+                opportunities.removeIf(o -> !isBuyCandidate(o));
             }
 
             opportunities.sort(Comparator
                     .comparing((AutoScanOpportunityDto o) -> "BUY".equalsIgnoreCase(o.side()) ? 0
                             : "WATCH".equalsIgnoreCase(o.side()) ? 1 : 2)
-                    .thenComparing((AutoScanOpportunityDto o) ->
+                    .thenComparing(o ->
                             o.trend() != null && o.trend().contains("ALIM FIRSATI") ? 0
                                     : o.trend() != null && o.trend().contains("ALIM İZLEME") ? 1 : 2)
                     .thenComparing((AutoScanOpportunityDto o) ->
-                            o.changePercent24h() == null ? 0d : Math.abs(o.changePercent24h())).reversed());
+                            o.changePercent24h() == null ? 0d : Math.abs(o.changePercent24h()),
+                            Comparator.reverseOrder()));
             log.info("Auto-scan mode={} scanned={} opportunities={}", mode, prefiltered.size(), opportunities.size());
             return opportunities;
         } finally {
@@ -216,6 +216,12 @@ public class MarketService {
         }
     }
 
+    private static boolean isBuyCandidate(AutoScanOpportunityDto o) {
+        if ("BUY".equalsIgnoreCase(o.side())) return true;
+        String t = o.trend();
+        return t != null && (t.contains("ALIM FIRSATI") || t.contains("ALIM İZLEME"));
+    }
+
     private Optional<AutoScanOpportunityDto> scanPairOpportunity(
             TradingPair pair, String interval, boolean buyFocus
     ) {
@@ -225,24 +231,7 @@ public class MarketService {
                 return Optional.empty();
             }
 
-            // Mum sonrası ön filtre (buy-focus): şart tutmazsa yine de kart üretilebilir;
-            // zorlama ALIM FIRSATI yok — detectOpportunity etiketi düşürebilir.
-            if (buyFocus) {
-                Double rsi = technicalAnalysisService.rsi(candles, 14);
-                Double sma9 = technicalAnalysisService.sma(candles, 9);
-                Double sma21 = technicalAnalysisService.sma(candles, 21);
-                double last = candles.get(candles.size() - 1).close();
-                double avgVol = technicalAnalysisService.avgVolume(candles, 20);
-                double lastVol = candles.get(candles.size() - 1).volume();
-                boolean volOk = technicalAnalysisService.isVolumeSpike(lastVol, avgVol);
-                if (!AnalysisCardBuilder.passesBuyOpportunityPrefilter(
-                        last, sma9, sma21, rsi, pair.getPriceChangePercent(), volOk)) {
-                    if (pair.getPriceChangePercent() != null && pair.getPriceChangePercent() <= -5) {
-                        return Optional.empty();
-                    }
-                }
-            }
-
+            // Karar kapanmış mumlarda detectOpportunity içinde verilir; buy-focus sonuç süzmesi autoScan'de.
             return technicalAnalysisService.detectOpportunity(pair, candles, interval);
         } catch (Exception e) {
             log.debug("Auto-scan skipped for {}: {}", pair.getSymbol(), e.getMessage());
@@ -270,6 +259,7 @@ public class MarketService {
         return repository.findAll().stream()
                 .filter(p -> Boolean.TRUE.equals(p.getTradingEnabled()))
                 .filter(p -> quote.equalsIgnoreCase(p.getQuoteAsset()))
+                .filter(p -> !AssetHints.isStablecoin(p.getBaseAsset()))
                 .sorted(Comparator.comparing(
                         (TradingPair p) -> p.getQuoteVolume() == null ? 0d : p.getQuoteVolume()).reversed())
                 .limit(limit)

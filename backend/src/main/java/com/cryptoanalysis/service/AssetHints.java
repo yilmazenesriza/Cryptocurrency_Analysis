@@ -10,7 +10,18 @@ public final class AssetHints {
             "XAUT", "PAXG", "XAU", "GOLD"
     );
 
+    /** Pegged assets: no trend to trade, always produce meaningless "signals". */
+    private static final Set<String> STABLECOINS = Set.of(
+            "USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "USDD", "PYUSD", "USD1", "USDE",
+            "EURI", "EUR", "AEUR", "TRYB", "BIDR", "UST", "USTC", "GUSD", "LUSD", "RLUSD"
+    );
+
     private AssetHints() {}
+
+    public static boolean isStablecoin(String baseAsset) {
+        if (baseAsset == null || baseAsset.isBlank()) return false;
+        return STABLECOINS.contains(baseAsset.trim().toUpperCase(Locale.ROOT));
+    }
 
     public static boolean isGoldLinked(String baseAsset) {
         if (baseAsset == null || baseAsset.isBlank()) return false;

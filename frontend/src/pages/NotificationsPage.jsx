@@ -306,7 +306,7 @@ function notificationTitle(side, signalType, reason = '', changePct) {
   if (/^CRASH_RISK$/i.test(signalType || '') || /düşüş|çöküş|yüksek risk/i.test(r)) return 'DÜŞÜŞ / YÜKSEK RİSK'
   if (/^BUY_WATCH$/i.test(signalType || '') || /alım izleme|geç giriş/i.test(r)) return 'ALIM İZLEME'
   // Aşırı şişmiş 24s → asla ALIM FIRSATI etiketi
-  if (side === 'BUY' && changePct != null && changePct > 4.5) return 'ALIM İZLEME'
+  if (side === 'BUY' && changePct != null && changePct > 6) return 'ALIM İZLEME'
   if (side === 'BUY') return 'ALIM FIRSATI'
   if (side === 'WATCH') {
     if (/tepki|ortalama test/i.test(r)) return 'TEPKİ / İZLEME'

@@ -125,7 +125,7 @@ export default function AutoAnalysisPage() {
             className="btn"
             disabled={loading}
             onClick={() => runScan('buy')}
-            title="24s makul pozitif + hacim/SMA ön filtre; zorlama ALIM FIRSATI yok"
+            title="Kapanmış 4S mumlarda SMA/RSI/MACD/hacim teyidi; yalnızca ALIM FIRSATI ve ALIM İZLEME listelenir"
           >
             {loading && lastMode === 'buy' ? 'Taranıyor…' : 'Alım fırsatı tara'}
           </button>
@@ -148,7 +148,9 @@ export default function AutoAnalysisPage() {
             <div className="state">
               {results.length
                 ? 'Bu filtreye uygun sonuç yok.'
-                : 'Task Oto Analiz çalışınca sonuçlar burada görünür; veya yukarıdan tarama başlat.'}
+                : lastMode === 'buy' && scannedHint
+                  ? 'Şu an alım şartlarını (ALIM FIRSATI / ALIM İZLEME) sağlayan coin yok. Sinyaller 4S mum kapanışında güncellenir.'
+                  : 'Task Oto Analiz çalışınca sonuçlar burada görünür; veya yukarıdan tarama başlat.'}
             </div>
           )}
           {filtered.map((item) => {

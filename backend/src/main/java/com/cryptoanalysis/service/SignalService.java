@@ -61,6 +61,7 @@ public class SignalService {
         // Prefer TRY pairs (Binance TR focus), then USDT — analyze top by volume
         List<TradingPair> focus = pairs.stream()
                 .filter(p -> "TRY".equalsIgnoreCase(p.getQuoteAsset()) || "USDT".equalsIgnoreCase(p.getQuoteAsset()))
+                .filter(p -> !AssetHints.isStablecoin(p.getBaseAsset()))
                 .sorted((a, b) -> Double.compare(
                         b.getQuoteVolume() == null ? 0 : b.getQuoteVolume(),
                         a.getQuoteVolume() == null ? 0 : a.getQuoteVolume()))
@@ -88,9 +89,12 @@ public class SignalService {
     }
 
     private int analyzePair(TradingPair pair, List<NewsArticle> recentNews) throws Exception {
-        List<CandleDto> candles = marketService.getCandles(
-                pair.getMarketSymbol(), TechnicalAnalysisService.DEFAULT_ANALYSIS_INTERVAL, 80);
-        if (candles.size() < SLOW + 2) return 0;
+        // Sadece KAPANMIŞ mumlar: oluşmakta olan mumun hacmi/göstergeleri sinyal için güvenilir değil.
+        List<CandleDto> candles = ta.closedCandles(
+                marketService.getCandles(
+                        pair.getMarketSymbol(), TechnicalAnalysisService.DEFAULT_ANALYSIS_INTERVAL, 80),
+                TechnicalAnalysisService.DEFAULT_ANALYSIS_INTERVAL);
+        if (candles.size() < 35) return 0;
 
         Double rsi = ta.rsi(candles, RSI_PERIOD);
         Double smaFast = ta.sma(candles, FAST);
@@ -100,9 +104,7 @@ public class SignalService {
         if (rsi == null || smaFast == null || smaSlow == null || prevFast == null || prevSlow == null) return 0;
 
         double lastClose = candles.get(candles.size() - 1).close();
-        double avgVol = ta.avgVolume(candles, 20);
-        double lastVol = candles.get(candles.size() - 1).volume();
-        boolean volumeSpike = ta.isVolumeSpike(lastVol, avgVol);
+        boolean volumeSpike = ta.volumeSpikeConfirmed(candles);
         Double ema12 = ta.ema(candles, 12);
         Double ema26 = ta.ema(candles, 26);
         Double macd = (ema12 != null && ema26 != null) ? ema12 - ema26 : null;
@@ -202,7 +204,8 @@ public class SignalService {
             created += saveIfFresh(pair, "WATCH", "OVERBOUGHT_WARNING", reason, detail(rsi, smaFast, smaSlow, volumeSpike),
                     related.orElse(null), lastClose, change, rsi, smaFast, smaSlow, snapshot,
                     macdSnap, bullScore);
-        } else if (bullishCross && rsi > 40 && rsi < 65 && macd != null && macd > 0 && priceAboveSma9) {
+        } else if (bullishCross && rsi >= AnalysisCardBuilder.RSI_BUY_MIN
+                && rsi <= AnalysisCardBuilder.RSI_BUY_MAX && macd != null && macd > 0 && priceAboveSma9) {
             if (volumeSpike && !lateEntry) {
                 String reason = String.format(Locale.ROOT,
                         "%s için SMA9 (%.4f) SMA21 (%.4f) boğa kesişimi + MACD>0 + hacim — alım teyidi. RSI=%.1f.%s",
@@ -645,7 +648,7 @@ public class SignalService {
             parts.add(String.format(Locale.ROOT,
                     "SMA9 (%.4f) SMA21 (%.4f) üstüne geçti — kısa vadeli boğa kesişimi.", smaFast, smaSlow));
         }
-        if (volumeSpike) parts.add("Son mum hacmi ortalamanın 2 katından fazla (ilgi artışı).");
+        if (volumeSpike) parts.add("Kapanmış mum hacmi 20 mum ortalamasının en az 1,3 katı (ilgi artışı).");
         if (change != null && change < -6) {
             parts.add(String.format(Locale.ROOT, "24s değişim %+.2f%% — sert düşüş sonrası tepki alımı ihtimali.", change));
         }
@@ -773,7 +776,7 @@ public class SignalService {
 
     private String detail(double rsi, double smaFast, double smaSlow, boolean volumeSpike) {
         return String.format(Locale.ROOT,
-                "Gösterge özeti — RSI(14)=%.2f, SMA(9)=%.6f, SMA(21)=%.6f, hacim spike=%s. Zaman dilimi: 1 saatlik mumlar.",
+                "Gösterge özeti — RSI(14)=%.2f, SMA(9)=%.6f, SMA(21)=%.6f, hacim spike=%s. Zaman dilimi: 4 saatlik kapanmış mumlar.",
                 rsi, smaFast, smaSlow, volumeSpike);
     }
 

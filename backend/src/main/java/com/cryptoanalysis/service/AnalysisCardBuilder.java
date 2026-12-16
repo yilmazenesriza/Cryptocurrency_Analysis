@@ -21,8 +21,8 @@ public final class AnalysisCardBuilder {
     /** Hard overbought — never ALIM FIRSATI. */
     public static final double RSI_OVERBOUGHT = 70.0;
     /** 24h change above this → late-entry / partially priced. */
-    public static final double CHANGE_HOT_PCT = 4.5;
-    public static final double CHANGE_MILD_MIN = 0.5;
+    public static final double CHANGE_HOT_PCT = 6.0;
+    public static final double CHANGE_MILD_MIN = 0.0;
 
     private AnalysisCardBuilder() {}
 
@@ -42,9 +42,13 @@ public final class AnalysisCardBuilder {
         return true;
     }
 
-    /** Cheap ticker-only gate before fetching candles (volume/SMA unknown → only 24h sanity). */
+    /**
+     * Cheap ticker-only gate before fetching candles: only drops crashes and already-parabolic coins.
+     * The strict 24h window (0–6%) is applied by the label matrix on closed candles, so an
+     * early 4S recovery on a coin that is slightly red over 24h can still surface as ALIM İZLEME.
+     */
     public static boolean passesTickerBuyPrefilter(Double change24h) {
-        return change24h != null && change24h >= CHANGE_MILD_MIN && change24h <= CHANGE_HOT_PCT;
+        return change24h != null && change24h > -3.0 && change24h <= 15.0;
     }
 
     public record CardInput(
