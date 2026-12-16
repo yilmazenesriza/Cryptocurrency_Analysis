@@ -1,0 +1,29 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: crypto-analysis
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/cryptoanalysis}
+    username: ${SPRING_DATASOURCE_USERNAME:crypto}
+    password: ${SPRING_DATASOURCE_PASSWORD:crypto}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+app:
+  binance-tr-base-url: ${BINANCE_TR_BASE_URL:https://www.binance.tr}
+  binance-me-base-url: ${BINANCE_ME_BASE_URL:https://api.binance.me}
+  news-refresh-ms: 900000
+  signal-refresh-ms: 600000
+  market-refresh-ms: 60000
+
+logging:
+  level:
+    com.cryptoanalysis: INFO

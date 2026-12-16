@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cryptoanalysis
+      POSTGRES_USER: crypto
+      POSTGRES_PASSWORD: crypto
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crypto -d cryptoanalysis"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/cryptoanalysis
+      SPRING_DATASOURCE_USERNAME: crypto
+      SPRING_DATASOURCE_PASSWORD: crypto
+      BINANCE_TR_BASE_URL: https://www.binance.tr
+      BINANCE_ME_BASE_URL: https://api.binance.me
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      # Source build so UI changes are not stuck behind a stale local dist/
+      dockerfile: Dockerfile.build
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
