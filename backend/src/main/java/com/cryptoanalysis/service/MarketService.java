@@ -144,7 +144,8 @@ public class MarketService {
                         .findFirst())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pair not found"));
         List<CandleDto> candles = getCandles(pair.getMarketSymbol(), interval, 120);
-        return technicalAnalysisService.analyze(pair, candles, interval);
+        boolean young = technicalAnalysisService.youngListing(getCandles(pair.getMarketSymbol(), "1d", 30));
+        return technicalAnalysisService.analyze(pair, candles, interval, young);
     }
 
     public List<AutoScanOpportunityDto> autoScan(AutoScanRequest request) {
@@ -164,7 +165,7 @@ public class MarketService {
         List<TradingPair> candidates = loadScanCandidates(
                 buyFocus ? "all" : mode, quote, loadLimit, request);
 
-        // Ticker-level eleme: mild positive 24h only (SMA/RSI/hacim mumda doğrulanır)
+        // Buy scan: only pairs whose live 24h move is still inside the ALIM FIRSATI window.
         List<TradingPair> prefiltered = buyFocus
                 ? candidates.stream()
                     .filter(p -> AnalysisCardBuilder.passesTickerBuyPrefilter(p.getPriceChangePercent()))
@@ -186,10 +187,9 @@ public class MarketService {
                     .flatMap(Optional::stream)
                     .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
 
-            // Buy-focus: ONLY real buy candidates (ALIM FIRSATI / ALIM İZLEME).
-            // TEPKİ, İVME KAYBI, SATIM, DÜŞÜŞ cards are not "alım fırsatı".
+            // Buy-focus lists only ALIM FIRSATI. ALIM İZLEME stays on the full scan, not here.
             if (buyFocus) {
-                opportunities.removeIf(o -> !isBuyCandidate(o));
+                opportunities.removeIf(o -> !isBuyOpportunity(o));
             }
 
             opportunities.sort(Comparator
@@ -216,23 +216,23 @@ public class MarketService {
         }
     }
 
-    private static boolean isBuyCandidate(AutoScanOpportunityDto o) {
-        if ("BUY".equalsIgnoreCase(o.side())) return true;
-        String t = o.trend();
-        return t != null && (t.contains("ALIM FIRSATI") || t.contains("ALIM İZLEME"));
+    private static boolean isBuyOpportunity(AutoScanOpportunityDto o) {
+        return "BUY".equalsIgnoreCase(o.side())
+                && o.trend() != null
+                && o.trend().contains("ALIM FIRSATI");
     }
 
     private Optional<AutoScanOpportunityDto> scanPairOpportunity(
             TradingPair pair, String interval, boolean buyFocus
     ) {
         try {
-            List<CandleDto> candles = getCandles(pair.getMarketSymbol(), interval, 60);
+            List<CandleDto> candles = getCandles(pair.getMarketSymbol(), interval, 80);
             if (candles.size() < 25) {
                 return Optional.empty();
             }
 
-            // Karar kapanmış mumlarda detectOpportunity içinde verilir; buy-focus sonuç süzmesi autoScan'de.
-            return technicalAnalysisService.detectOpportunity(pair, candles, interval);
+            boolean young = technicalAnalysisService.youngListing(getCandles(pair.getMarketSymbol(), "1d", 30));
+            return technicalAnalysisService.detectOpportunity(pair, candles, interval, young);
         } catch (Exception e) {
             log.debug("Auto-scan skipped for {}: {}", pair.getSymbol(), e.getMessage());
             return Optional.empty();

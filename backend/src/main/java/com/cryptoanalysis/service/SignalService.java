@@ -329,7 +329,9 @@ public class SignalService {
                             true,
                             dual,
                             true,
-                            article.getTitle()
+                            article.getTitle(),
+                            null,
+                            null
                     ));
                     String reason = card.headline() + ". " + card.summary();
                     String detail = String.join(" ", card.attention());
@@ -505,7 +507,7 @@ public class SignalService {
         }
 
         var card = buildSignalCard(pair, side, type, price, change, rsi, smaFast, smaSlow,
-                macdSnap, bullScore, news);
+                macdSnap, bullScore, news, snapshot);
 
         // Kart etiketi BUY değilse zorlama ALIM FIRSATI kaydetme (geç giriş / hacim vb.)
         String outSide = side;
@@ -595,7 +597,8 @@ public class SignalService {
             Double smaSlow,
             TechnicalAnalysisService.MacdSnapshot macdSnap,
             TechnicalAnalysisService.BullScore bullScore,
-            NewsArticle news
+            NewsArticle news,
+            List<CandleDto> candles
     ) {
         boolean newsMode = type != null && type.startsWith("NEWS_");
         boolean crash = "CRASH_RISK".equals(type);
@@ -634,7 +637,9 @@ public class SignalService {
                 newsMode,
                 dual,
                 mentions,
-                news != null ? news.getTitle() : null
+                news != null ? news.getTitle() : null,
+                ta.changePercentOverHours(candles, TechnicalAnalysisService.DEFAULT_ANALYSIS_INTERVAL, 48),
+                newsMode ? null : ta.youngListing(marketService.getCandles(pair.getMarketSymbol(), "1d", 30))
         ));
     }
 

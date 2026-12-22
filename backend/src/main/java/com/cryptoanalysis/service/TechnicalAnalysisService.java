@@ -219,6 +219,28 @@ public class TechnicalAnalysisService {
         return volumeRatio(closed) >= VOLUME_SPIKE_MULT;
     }
 
+    /** Close-to-close change over the last {@code hours}, using closed bars of {@code interval}. */
+    public Double changePercentOverHours(List<CandleDto> closed, String interval, int hours) {
+        long sec = intervalSeconds(interval);
+        if (sec <= 0 || closed == null || closed.isEmpty() || hours <= 0) return null;
+        int bars = (int) Math.max(1, Math.round(hours * 3600.0 / sec));
+        if (closed.size() <= bars) return null;
+        double prev = closed.get(closed.size() - 1 - bars).close();
+        double last = closed.get(closed.size() - 1).close();
+        if (prev == 0) return null;
+        return (last - prev) / prev * 100.0;
+    }
+
+    /**
+     * Fewer than {@link AnalysisCardBuilder#MIN_LISTING_DAYS} closed daily bars → new listing.
+     * An empty fetch is treated as unknown, not young, so a data outage does not hide every pair.
+     */
+    public boolean youngListing(List<CandleDto> dailyCandles) {
+        if (dailyCandles == null || dailyCandles.isEmpty()) return false;
+        List<CandleDto> closed = closedCandles(dailyCandles, "1d");
+        return closed.size() < AnalysisCardBuilder.MIN_LISTING_DAYS;
+    }
+
     /**
      * Weighted bull confluence (ACT-style table):
      * RSI 50–70 +1; SMA9&gt;SMA21 (≥0.3%) and price≥SMA9 +1; MACD&gt;0 and MACD&gt;signal +1; volume spike +1.
@@ -354,6 +376,10 @@ public class TechnicalAnalysisService {
     }
 
     public TechnicalAnalysisDto analyze(TradingPair pair, List<CandleDto> rawCandles, String interval) {
+        return analyze(pair, rawCandles, interval, false);
+    }
+
+    public TechnicalAnalysisDto analyze(TradingPair pair, List<CandleDto> rawCandles, String interval, boolean youngListing) {
         List<CandleDto> chartCandles = rawCandles; // chart keeps the live bar
         List<CandleDto> candles = closedCandles(rawCandles, interval);
         Double rsi = rsi(candles, 14);
@@ -485,7 +511,9 @@ public class TechnicalAnalysisService {
                 false,
                 false,
                 false,
-                null
+                null,
+                changePercentOverHours(candles, interval, 48),
+                youngListing
         ));
 
         String trend = card.displayLabel();
@@ -528,6 +556,12 @@ public class TechnicalAnalysisService {
     }
 
     public Optional<AutoScanOpportunityDto> detectOpportunity(TradingPair pair, List<CandleDto> rawCandles, String interval) {
+        return detectOpportunity(pair, rawCandles, interval, false);
+    }
+
+    public Optional<AutoScanOpportunityDto> detectOpportunity(
+            TradingPair pair, List<CandleDto> rawCandles, String interval, boolean youngListing
+    ) {
         List<CandleDto> candles = closedCandles(rawCandles, interval);
         if (candles == null || candles.size() < 35) return Optional.empty();
 
@@ -837,7 +871,9 @@ public class TechnicalAnalysisService {
                 false,
                 false,
                 false,
-                null
+                null,
+                changePercentOverHours(candles, interval, 48),
+                youngListing
         ));
 
         // Prefer card matrix; keep hard rails from TA when they are stricter

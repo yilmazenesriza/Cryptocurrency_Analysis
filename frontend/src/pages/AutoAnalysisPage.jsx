@@ -66,7 +66,7 @@ export default function AutoAnalysisPage() {
       const hint = mode === 'favorites'
         ? `${favorites.length} favori tarandı · ${data.length} fırsat/sinyal · ${tf}${noise}`
         : mode === 'buy'
-          ? `Alım fırsatı ön filtre · ${data.length} aday · ${tf}${noise}`
+          ? `Yalnızca ALIM FIRSATI · ${data.length} sonuç · ${tf}${noise}`
           : `Hacme göre ilk 30 TRY çifti tarandı · ${data.length} fırsat/sinyal · ${tf}${noise}`
       writeAutoAnalysisCache({ results: data, mode, scannedHint: hint, interval })
       setResults(data)
@@ -125,7 +125,7 @@ export default function AutoAnalysisPage() {
             className="btn"
             disabled={loading}
             onClick={() => runScan('buy')}
-            title="Kapanmış 4S mumlarda SMA/RSI/MACD/hacim teyidi; yalnızca ALIM FIRSATI ve ALIM İZLEME listelenir"
+            title="Yalnızca ALIM FIRSATI: kapanmış mum, hacim, RSI, 48s uzama, SMA21 mesafesi ve yeni listeleme filtresi"
           >
             {loading && lastMode === 'buy' ? 'Taranıyor…' : 'Alım fırsatı tara'}
           </button>
@@ -149,7 +149,7 @@ export default function AutoAnalysisPage() {
               {results.length
                 ? 'Bu filtreye uygun sonuç yok.'
                 : lastMode === 'buy' && scannedHint
-                  ? 'Şu an alım şartlarını (ALIM FIRSATI / ALIM İZLEME) sağlayan coin yok. Sinyaller 4S mum kapanışında güncellenir.'
+                  ? 'Şu an ALIM FIRSATI şartlarını sağlayan coin yok. ALIM İZLEME adayları bu taramada listelenmez.'
                   : 'Task Oto Analiz çalışınca sonuçlar burada görünür; veya yukarıdan tarama başlat.'}
             </div>
           )}

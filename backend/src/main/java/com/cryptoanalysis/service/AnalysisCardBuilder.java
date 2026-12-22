@@ -23,6 +23,12 @@ public final class AnalysisCardBuilder {
     /** 24h change above this → late-entry / partially priced. */
     public static final double CHANGE_HOT_PCT = 6.0;
     public static final double CHANGE_MILD_MIN = 0.0;
+    /** 48h rise above this is a multi-day extension even if the last 24h looks mild. */
+    public static final double CHANGE_48H_HOT_PCT = 10.0;
+    /** Price more than this fraction above SMA21 is stretched for a fresh 4S entry. */
+    public static final double SMA21_MAX_EXTENSION = 0.08;
+    /** Closed daily bars required before a pair may be labeled ALIM FIRSATI. */
+    public static final int MIN_LISTING_DAYS = 21;
 
     private AnalysisCardBuilder() {}
 
@@ -43,12 +49,20 @@ public final class AnalysisCardBuilder {
     }
 
     /**
-     * Cheap ticker-only gate before fetching candles: only drops crashes and already-parabolic coins.
-     * The strict 24h window (0–6%) is applied by the label matrix on closed candles, so an
-     * early 4S recovery on a coin that is slightly red over 24h can still surface as ALIM İZLEME.
+     * Cheap ticker gate for the buy-opportunity scan. ALIM FIRSATI requires a mild
+     * non-negative 24h move (0–6%); anything hotter is late entry and is dropped here.
      */
     public static boolean passesTickerBuyPrefilter(Double change24h) {
-        return change24h != null && change24h > -3.0 && change24h <= 15.0;
+        return change24h != null && change24h >= CHANGE_MILD_MIN && change24h <= CHANGE_HOT_PCT;
+    }
+
+    public static boolean extendedAboveSma21(Double price, Double sma21) {
+        if (price == null || sma21 == null || sma21 <= 0) return false;
+        return price > sma21 * (1.0 + SMA21_MAX_EXTENSION);
+    }
+
+    public static boolean extendedOver48h(Double change48h) {
+        return change48h != null && change48h > CHANGE_48H_HOT_PCT;
     }
 
     public record CardInput(
@@ -70,7 +84,9 @@ public final class AnalysisCardBuilder {
             boolean newsMode,
             boolean newsDualSided,
             boolean newsMentionsAsset,
-            String newsTitle
+            String newsTitle,
+            Double change48h,
+            Boolean youngListing
     ) {}
 
     public record AnalysisCard(
@@ -295,7 +311,10 @@ public final class AnalysisCardBuilder {
         boolean macdSupports = !macdDeteriorating
                 && (in.macdLine() == null || in.macdSignal() == null || macdAboveSignal);
         boolean stackBullish = priceAboveBoth && sma9Above21;
-        boolean lateEntry = changeHot || rsiOverbought;
+        boolean extended48 = extendedOver48h(in.change48h());
+        boolean extendedSma = extendedAboveSma21(in.price(), in.sma21());
+        boolean young = Boolean.TRUE.equals(in.youngListing());
+        boolean lateEntry = changeHot || rsiOverbought || extended48 || extendedSma || young;
 
         // ALIM FIRSATI: all gates — demote freely if any miss (no forced BUY)
         if (score >= 4
@@ -431,6 +450,10 @@ public final class AnalysisCardBuilder {
             if ("ALIM İZLEME".equals(label)) {
                 if (!volumeOk) {
                     sb.append("Hacim onayı eksik olduğu için doğrudan giriş yerine hacimli kırılım beklenmelidir.");
+                } else if (Boolean.TRUE.equals(in.youngListing())) {
+                    sb.append("Paritenin işlem geçmişi kısa; yeni listelemelerde ALIM FIRSATI üretilmez, izleme uygun.");
+                } else if (extendedOver48h(in.change48h()) || extendedAboveSma21(in.price(), in.sma21())) {
+                    sb.append("Fiyat son iki günde veya SMA21'e göre fazla uzamış; 24s değişim ılımlı görünse de geç giriş riski var.");
                 } else if (changeHot || (in.rsi() != null && in.rsi() >= RSI_OVERBOUGHT)) {
                     sb.append("Hareket kısmen fiyatlanmış veya aşırı alım/geç giriş riski taşıyor; ALIM FIRSATI yerine temkinli izleme uygun.");
                 } else if (hasNews(in) && (in.newsDualSided() || !in.newsMentionsAsset() || changeDown)) {
